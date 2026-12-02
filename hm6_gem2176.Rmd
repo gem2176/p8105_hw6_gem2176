@@ -1,0 +1,93 @@
+---
+title: "Homework 6"
+author: "Giuliana Motta"
+date: "2026-12-02"
+output: html_document
+---
+
+## Loading relevant packages and data
+```{r}
+library(dplyr)
+library(tidyverse)
+library(mgcv)
+library(purrr)
+library(ggplot2)
+library(p8105.datasets)
+data("weather_df")
+```
+
+
+## Problem 2
+
+
+#### Estimating r^2 and Beta ratio using 5000 bootstrap samples 
+```{r}
+#the linear model
+lm(tmax ~ tmin + prcp, data = weather_df)
+
+
+#the function
+boot_sample = function(df) {
+  sample_frac(df, replace = TRUE)
+}
+
+#drawing many bootstraps
+boot_straps = 
+  tibble(strap_number = 1:1000) |> 
+  mutate(
+    strap_sample = map(strap_number, \(i) boot_sample(df = weather_df))
+  )
+
+#analyzing bootstrap samples
+beta_results = 
+  boot_straps |> 
+  mutate(
+    models = map(strap_sample, \(df) lm(tmax ~ tmin + prcp, data = df) ),
+    results = map(models, broom::tidy)) |> 
+  select(-strap_sample, -models) |> 
+  unnest(results) |> 
+  select(strap_number, term, estimate) |> 
+  pivot_wider(
+    names_from = term,
+    values_from = estimate
+  ) |> 
+  mutate(
+    beta1_beta2_ratio = tmin/prcp)
+
+r2_results = 
+  boot_straps |> 
+  mutate(
+    models = map(strap_sample, \(df) lm(tmax ~ tmin + prcp, data = df) ),
+    results = map(models, broom::glance)) |> 
+  select(-strap_sample, -models) |> 
+  unnest(results) 
+```
+
+
+#### Plotting the distribution of estimates
+```{r}
+beta_results |> 
+  ggplot(aes(x=beta1_beta2_ratio)) +
+  geom_density() +
+  theme_minimal()
+
+r2_results |> 
+  ggplot(aes(x=r.squared)) +
+  geom_density() +
+  theme_minimal()
+
+```
+Describe these in words
+
+#### finding the 95% confidence interval for r2 and beta ratio
+```{r}
+
+```
+
+
+
+## Problem 3
+```{r}
+
+```
+
