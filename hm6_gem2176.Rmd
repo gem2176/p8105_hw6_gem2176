@@ -77,10 +77,20 @@ r2_results |>
   theme_minimal()
 
 ```
+
 Describe these in words
 
 #### finding the 95% confidence interval for r2 and beta ratio
 ```{r}
+beta_results |> 
+  summarize(
+    ci_lower = quantile(beta1_beta2_ratio, 0.025), 
+    ci_upper = quantile(beta1_beta2_ratio, 0.975))
+
+r2_results |> 
+    summarize(
+    ci_lower = quantile(r.squared, 0.025), 
+    ci_upper = quantile(r.squared, 0.975))
 
 ```
 
