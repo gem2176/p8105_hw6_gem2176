@@ -5,12 +5,13 @@ date: "2026-12-02"
 output: html_document
 ---
 
-## Loading relevant packages and data
-```{r}
+#### Loading relevant packages and data
+```{r message=FALSE}
 library(dplyr)
 library(tidyverse)
 library(mgcv)
 library(purrr)
+library(modelr)
 library(ggplot2)
 library(p8105.datasets)
 data("weather_df")
@@ -23,22 +24,21 @@ data("weather_df")
 #### Estimating r^2 and Beta ratio using 5000 bootstrap samples 
 ```{r}
 #the linear model
-lm(tmax ~ tmin + prcp, data = weather_df)
+lm(tmax ~ tmin + prcp, data = weather_df) 
 
 
-#the function
 boot_sample = function(df) {
   sample_frac(df, replace = TRUE)
 }
 
-#drawing many bootstraps
+
 boot_straps = 
   tibble(strap_number = 1:1000) |> 
   mutate(
     strap_sample = map(strap_number, \(i) boot_sample(df = weather_df))
   )
 
-#analyzing bootstrap samples
+
 beta_results = 
   boot_straps |> 
   mutate(
@@ -64,6 +64,7 @@ r2_results =
 ```
 
 
+
 #### Plotting the distribution of estimates
 ```{r}
 beta_results |> 
@@ -78,26 +79,158 @@ r2_results |>
 
 ```
 
-Describe these in words
+The ratio of the beta values for minimum temperature and precipitation shows a peak at around -175. The distribution is slightly skewed with a left tail. 
 
-#### finding the 95% confidence interval for r2 and beta ratio
+The r squared distribution peaks at 0.944, which is quite high. The distribution for this value is a little less skewed that the beta ratio, although it still has an ever slight left tail. 
+
+#### Finding the 95% confidence interval for beta ratio
 ```{r}
 beta_results |> 
   summarize(
     ci_lower = quantile(beta1_beta2_ratio, 0.025), 
-    ci_upper = quantile(beta1_beta2_ratio, 0.975))
+    ci_upper = quantile(beta1_beta2_ratio, 0.975)) |> 
+  knitr::kable()
 
+```
+
+#### Finding the 95% confidence interval for r^2
+```{r}
 r2_results |> 
     summarize(
     ci_lower = quantile(r.squared, 0.025), 
-    ci_upper = quantile(r.squared, 0.975))
-
+    ci_upper = quantile(r.squared, 0.975)) |> 
+  knitr::kable()
 ```
 
 
 
 ## Problem 3
+
+#### Load and clean data for regression analysis
+```{r message=FALSE}
+birthweight =
+  read_csv("data/birthweight.csv") |> 
+  janitor :: clean_names() |> 
+  mutate(
+    babysex = as.factor(babysex), 
+    frace = as.factor(frace), 
+    malform = as.factor(malform), 
+    mrace = as.factor(mrace)
+  ) |> 
+  rename(
+    prev_num_lbw = pnumlbw, 
+    prev_num_sga = pnumsga, 
+    baby_head_circ = bhead, 
+    baby_sex = babysex,
+    baby_length = blength, 
+    baby_weight = bwt,
+    mom_del_weight = delwt,
+    fam_income = fincome,
+    father_race = frace, 
+    gest_age_weeks = gaweeks, 
+    mom_height = mheight, 
+    mom_age = momage,
+    mom_race = mrace, 
+    mom_pre_preg_bmi = ppbmi,
+    mom_pre_preg_weight = ppwt, 
+    cig_smoke = smoken, 
+    mom_weight_gain = wtgain
+    )
+
+na_values =
+  is.na(birthweight)
+```
+
+There are no na_values in the data set. 
+
+
+#### Proposed regression model for birth weight 
 ```{r}
+fit_alt = lm(baby_weight ~ cig_smoke + gest_age_weeks, data = birthweight)
+fit_null = lm(baby_weight ~ cig_smoke + gest_age_weeks + parity + prev_num_lbw + prev_num_sga, data = birthweight)
+
+anova(fit_null, fit_alt) |> 
+  broom::tidy() |> 
+  knitr::kable()
+```
+
+I was interested in exploring how much it mattered to include previous birth outcomes in the model. So, I first created a reduced model with plausible predictors for low birth weight: average number of cigarettes smoked per day during pregnancy and gestational age. I then created a full model including parity, previous number of low birth weight babies, and number of prior small for gestational age babies. I used anova to compare the nested models. The p-value was greater that 0.05, meaning we could not reject the full model in favor of the reduced model. As a result my model for the next steps also contained information about previous births. 
+
+#### Plotting modeled residuals against fitted values
+```{r}
+birthweight |> 
+  modelr::add_residuals(fit_null) |> 
+  modelr::add_predictions(fit_null) |> 
+  ggplot(aes(x = pred, y = resid)) + 
+  geom_point(
+    alpha= 0.3,
+    color = "#008080"
+  )+
+  theme_minimal()
+  
+```
+
+There does not appear to be an evident visual trend between predicted values and residuals. At lower predicted weights, there are more positive residuals (underestimated) but at higher predicted weights there are more negative residuals (overestimated). 
+
+
+#### Comparing current model to two other models through cross validation
+```{r}
+fit_main =
+  lm(baby_weight ~ baby_length + gest_age_weeks, data = birthweight)
+
+fit_interaction =
+  lm(baby_weight ~ 
+       baby_head_circ + 
+       baby_length +
+       baby_sex +
+       baby_head_circ * baby_length +
+       baby_head_circ * baby_sex +
+       baby_length *baby_sex +
+       baby_head_circ * baby_length * baby_sex,
+     data = birthweight)
+
+cv_df = 
+  crossv_mc(birthweight, 100) 
+
+cv_df =
+  cv_df |> 
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble))
+
+cv_df = 
+  cv_df |> 
+  mutate(
+    fit_null  = map(train, \(df) lm(baby_weight ~ cig_smoke + gest_age_weeks + parity + prev_num_lbw + prev_num_sga, data = birthweight)),
+    fit_main  = map(train, \(df) lm(baby_weight ~ baby_length + gest_age_weeks, data = birthweight)),
+    fit_interaction  = map(train, \(df) lm(baby_weight ~ baby_head_circ + baby_length +baby_sex + baby_head_circ * baby_length + baby_head_circ * baby_sex + baby_length *baby_sex +baby_head_circ * baby_length * baby_sex, data = birthweight))) |> 
+  mutate(
+    rmse_null = map2_dbl(fit_null, test, rmse),
+    rmse_main = map2_dbl(fit_main, test, rmse),
+    rmse_interaction = map2_dbl(fit_interaction, test, rmse)
+  )
+
+cv_df |> 
+  select(starts_with("rmse")) |> 
+  pivot_longer(
+    everything(),
+    names_to = "model", 
+    values_to = "rmse",
+    names_prefix = "rmse_") |> 
+  mutate(model = fct_inorder(model)) |> 
+  ggplot(aes(x = model, y = rmse)) + geom_violin()
 
 ```
+
+Among the models with the following combinations of predictors: 
+
+
+- Average number of cigarettes smoked per day during pregnancy; gestational age; parity, previous number of low birth weight babies; and number of prior small for gestational age babies (null)
+
+- Baby's length and gestational age in weeks (main)
+
+- interaction between sex, baby length, and baby head circumference (interaction)
+
+
+The interaction model has the lowest RMSE, indicating the best fit. The main model had the second lowest RMSE, followed by the null model.
 
